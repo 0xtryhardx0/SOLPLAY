@@ -39,15 +39,19 @@ function formatYMD(d) {
     return d.toISOString().slice(0, 10).replace(/-/g, '');
 }
 
-async function fetchFeed(feed, dateRange, todayYMD, tomorrowYMD) {
+async function fetchFeed(feed, dateRange, todayYMD, yesterdayYMD, tomorrowYMD) {
     const urls = feed.sport === 'soccer'
         ? [
+            `https://site.api.espn.com/apis/site/v2/sports/${feed.sport}/${feed.leagueKey}/scoreboard?dates=${todayYMD}`,
+            `https://site.api.espn.com/apis/site/v2/sports/${feed.sport}/${feed.leagueKey}/scoreboard?dates=${yesterdayYMD}`,
+            `https://site.api.espn.com/apis/site/v2/sports/${feed.sport}/${feed.leagueKey}/scoreboard?dates=${tomorrowYMD}`,
             `https://site.api.espn.com/apis/site/v2/sports/${feed.sport}/${feed.leagueKey}/scoreboard?dates=${dateRange}`,
             `https://site.api.espn.com/apis/site/v2/sports/${feed.sport}/${feed.leagueKey}/scoreboard`
         ]
         : [
             `https://site.api.espn.com/apis/site/v2/sports/${feed.sport}/${feed.leagueKey}/scoreboard`,
             `https://site.api.espn.com/apis/site/v2/sports/${feed.sport}/${feed.leagueKey}/scoreboard?dates=${todayYMD}`,
+            `https://site.api.espn.com/apis/site/v2/sports/${feed.sport}/${feed.leagueKey}/scoreboard?dates=${yesterdayYMD}`,
             `https://site.api.espn.com/apis/site/v2/sports/${feed.sport}/${feed.leagueKey}/scoreboard?dates=${tomorrowYMD}`
         ];
     const events = [];
@@ -75,18 +79,23 @@ module.exports = async function handler(req, res) {
 
     const now = new Date();
     const todayStr = now.toISOString().slice(0, 10);
-    const tomorrowStr = new Date(now.getTime() + 86400000).toISOString().slice(0, 10);
-    const startWindow = new Date(now.getTime() - 2 * 86400000);
-    const endWindow = new Date(now.getTime() + 6 * 86400000);
+    const tomorrow = new Date(now.getTime() + 86400000);
+    const tomorrowStr = tomorrow.toISOString().slice(0, 10);
+    const yesterday = new Date(now.getTime() - 86400000);
+    const yesterdayStr = yesterday.toISOString().slice(0, 10);
+
+    const startWindow = new Date(now.getTime() - 3 * 86400000);
+    const endWindow = new Date(now.getTime() + 7 * 86400000);
     const dateRange = `${formatYMD(startWindow)}-${formatYMD(endWindow)}`;
     const todayYMD = formatYMD(now);
-    const tomorrowYMD = formatYMD(new Date(now.getTime() + 86400000));
+    const yesterdayYMD = formatYMD(yesterday);
+    const tomorrowYMD = formatYMD(tomorrow);
 
     const allMatches = [];
 
     try {
         const results = await Promise.allSettled(
-            MULTI_SPORT_FEEDS.map(f => fetchFeed(f, dateRange, todayYMD, tomorrowYMD))
+            MULTI_SPORT_FEEDS.map(f => fetchFeed(f, dateRange, todayYMD, yesterdayYMD, tomorrowYMD))
         );
 
         for (const r of results) {
@@ -114,13 +123,18 @@ module.exports = async function handler(req, res) {
                 const mDateStr = mDate.toISOString().slice(0, 10);
                 const diffHours = (now.getTime() - mDate.getTime()) / (3600 * 1000);
 
-                const isFinished = (state === 'post' || completed || diffHours > 3.5);
+                const hasOfficialScore = (
+                    homeComp.score !== undefined && homeComp.score !== null && homeComp.score !== '' &&
+                    awayComp.score !== undefined && awayComp.score !== null && awayComp.score !== ''
+                );
+                const hScore = hasOfficialScore ? parseInt(homeComp.score, 10) : 0;
+                const aScore = hasOfficialScore ? parseInt(awayComp.score, 10) : 0;
+
+                // Never mark match finished without score unless officially confirmed completed by ESPN status
+                const isFinished = (state === 'post' || completed || (diffHours > 2.5 && hasOfficialScore));
                 const isLive = (!isFinished && state === 'in' && diffHours <= 3.5);
                 const clock = ev.status?.displayClock;
                 const detail = ev.status?.type?.detail || '';
-
-                const hScore = parseInt(homeComp.score || '0', 10);
-                const aScore = parseInt(awayComp.score || '0', 10);
 
                 let scheduleGroup = 'week';
                 if (isFinished) scheduleGroup = 'finished';
@@ -130,7 +144,7 @@ module.exports = async function handler(req, res) {
 
                 let formattedTime = detail;
                 if (isFinished) {
-                    formattedTime = 'Full Time';
+                    formattedTime = hasOfficialScore ? 'Full Time' : (detail || 'Finished');
                 } else if (isLive) {
                     formattedTime = clock ? (String(clock).includes("'") ? String(clock) : `${clock}'`) : (detail || 'Live');
                 } else {
@@ -209,7 +223,7 @@ module.exports = async function handler(req, res) {
                     dateISO: ev.date,
                     time: formattedTime,
                     status: isFinished ? 'FINISHED' : (isLive ? 'LIVE' : 'SCHEDULED'),
-                    score: (isLive || isFinished) ? { home: hScore, away: aScore } : null,
+                    score: (hasOfficialScore && (isLive || isFinished)) ? { home: hScore, away: aScore } : null,
                     odds: {
                         home: homeOdds,
                         draw: feed.sport === 'soccer' ? drawOdds : null,

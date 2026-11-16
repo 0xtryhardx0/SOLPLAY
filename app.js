@@ -2939,7 +2939,7 @@ function autoUpdateMatchesCalendar() {
                 // Match date was on a previous day in the past -> mark FINISHED (never push old past days into Today)
                 match.status = "FINISHED";
                 match.scheduleGroup = "finished";
-                match.time = "Full Time";
+                match.time = (match.score && typeof match.score.home === "number") ? "Full Time" : "Concluded";
                 match.isLocked = true;
             }
         }
@@ -4158,7 +4158,17 @@ let lastOraclePayloadHash = "";
 
 async function loadOracleConfig() {
     try {
-        const resp = await fetch("/active_matches.json?t=" + Math.floor(Date.now() / 60000));
+        let resp = null;
+        try {
+            resp = await fetch("/api/matches", { signal: AbortSignal.timeout(4500) });
+            if (!resp || !resp.ok) resp = null;
+        } catch (_) {
+            resp = null;
+        }
+
+        if (!resp) {
+            resp = await fetch("/active_matches.json?t=" + Math.floor(Date.now() / 60000));
+        }
         if (!resp || !resp.ok) return;
         const text = await resp.text();
         if (text === lastOraclePayloadHash) {
@@ -8685,10 +8695,13 @@ function renderLiveMatches() {
             const isFootball = match.sport === 'football';
             const isEsports = match.sport === 'esports';
 
-            const isMatchConcluded = (match.status === 'FINISHED' || match.time === 'Full Time' || match.time === 'FT');
+            const isMatchConcluded = (match.status === 'FINISHED' || match.time === 'Full Time' || match.time === 'FT' || (match.time && match.time.includes('Concluded')));
+            const hasScore = (match.score && typeof match.score.home === 'number');
             let statusBadge = '';
             if (isMatchConcluded) {
-                statusBadge = `<span class="badge-finished">🏁 Full Time</span>`;
+                statusBadge = hasScore
+                    ? `<span class="badge-finished">🏁 Full Time</span>`
+                    : `<span class="badge-finished" style="background:rgba(234,179,8,0.12);color:#facc15;border-color:rgba(234,179,8,0.3);">⏳ Concluded</span>`;
             } else if (match.scheduleGroup === 'live' || match.status === 'LIVE') {
                 statusBadge = `<span class="badge-live-pulse" style="font-size:0.65rem; padding:0.15rem 0.4rem;">${match.time}</span>`;
             } else if (match.scheduleGroup === 'today') {
@@ -8713,8 +8726,8 @@ function renderLiveMatches() {
 
             const isMatchLive = (match.status === 'LIVE');
             const hasMatchStarted = (isMatchLive || isMatchConcluded);
-            const scoreDisplayHome = (hasMatchStarted && match.score && typeof match.score.home === 'number') ? match.score.home : '';
-            const scoreDisplayAway = (hasMatchStarted && match.score && typeof match.score.away === 'number') ? match.score.away : '';
+            const scoreDisplayHome = (hasMatchStarted && match.score && typeof match.score.home === 'number') ? match.score.home : (isMatchConcluded ? '-' : '');
+            const scoreDisplayAway = (hasMatchStarted && match.score && typeof match.score.away === 'number') ? match.score.away : (isMatchConcluded ? '-' : '');
             const homeLogo = match.homeLogo || getTeamLogo(match.homeTeam);
             const awayLogo = match.awayLogo || getTeamLogo(match.awayTeam);
 
