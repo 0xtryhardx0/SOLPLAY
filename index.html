@@ -165,7 +165,7 @@
                 <span class="text-cyan-400/90 hidden md:inline">25+ Global Leagues • Zero Slippage</span>
             </div>
             <div class="flex items-center gap-3 flex-shrink-0">
-                <span class="text-[10px] text-emerald-400 font-bold bg-emerald-500/10 px-2 py-0.5 rounded border border-emerald-500/20">LIVE SPORTSBOOK</span>
+                <span class="text-[10px] text-emerald-400 font-bold bg-emerald-500/10 px-2 py-0.5 rounded border border-emerald-500/20">SOLANA DEVNET BETA • FREE-TO-PLAY</span>
             </div>
         </div>
     </div>
@@ -181,10 +181,15 @@
 
             <!-- 2. Primary Navigation Tabs (Order 3 full-width row on Mobile, Order 2 inline on Desktop) -->
             <div class="order-3 lg:order-2 w-full lg:w-auto border-t lg:border-t-0 border-white/[0.06] pt-1.5 lg:pt-0 lg:ml-2" id="header-nav-scroll-wrapper">
-                <nav class="grid grid-cols-3 lg:flex items-center gap-1 sm:gap-1.5 w-full lg:w-auto">
+                <nav class="grid grid-cols-4 lg:flex items-center gap-1 sm:gap-1.5 w-full lg:w-auto">
                     <button id="btn-tab-sports" onclick="switchExchangeTab('sports')" class="main-nav-tab active px-2 sm:px-3.5 py-1.5 sm:py-2 rounded-xl text-[11px] sm:text-xs font-bold text-white transition-all flex items-center justify-center gap-1 sm:gap-1.5 cursor-pointer">
                         <span class="material-symbols-outlined text-[15px] sm:text-[16px] text-cyan-400">sports_soccer</span>
                         <span>Sportsbook</span>
+                    </button>
+                    <button id="btn-tab-instant" onclick="switchExchangeTab('instant')" class="main-nav-tab px-2 sm:px-3.5 py-1.5 sm:py-2 rounded-xl text-[11px] sm:text-xs font-bold text-slate-400 hover:text-white hover:bg-white/5 transition-all flex items-center justify-center gap-1 sm:gap-1.5 cursor-pointer">
+                        <span class="material-symbols-outlined text-[15px] sm:text-[16px] text-emerald-400">bolt</span>
+                        <span>Instant</span>
+                        <span class="hidden sm:inline text-[9px] px-1 py-0.2 rounded bg-emerald-500/20 text-emerald-300 font-mono font-black border border-emerald-500/30">24/7</span>
                     </button>
                     <button id="btn-tab-wagers" onclick="switchExchangeTab('wagers'); renderRedesignWagers(currentWagersFilter, currentWagersSearch);" class="main-nav-tab px-2 sm:px-3.5 py-1.5 sm:py-2 rounded-xl text-[11px] sm:text-xs font-bold text-slate-400 hover:text-white hover:bg-white/5 transition-all flex items-center justify-center gap-1 sm:gap-1.5 relative cursor-pointer">
                         <span class="material-symbols-outlined text-[15px] sm:text-[16px] text-teal-400">receipt_long</span>
@@ -193,7 +198,7 @@
                     </button>
                     <button id="btn-tab-leaderboard" onclick="switchExchangeTab('leaderboard')" class="main-nav-tab px-2 sm:px-3.5 py-1.5 sm:py-2 rounded-xl text-[11px] sm:text-xs font-bold text-slate-400 hover:text-white hover:bg-white/5 transition-all flex items-center justify-center gap-1 sm:gap-1.5 cursor-pointer">
                         <span class="material-symbols-outlined text-[15px] sm:text-[16px] text-amber-400">military_tech</span>
-                        <span>Leaderboard</span>
+                        <span>Tipsters</span>
                     </button>
                 </nav>
             </div>
@@ -384,6 +389,11 @@
                     </div>
                 </div>
 
+                <!-- TAB PANEL 1B: 24/7 INSTANT GAMES (SolCrash & SolMines) -->
+                <div id="panel-instant" class="tab-panel flex flex-col gap-6" style="display: none;">
+                    <div id="solplay-instant-root" class="flex flex-col gap-6"></div>
+                </div>
+
                 <!-- TAB PANEL 2: MY WAGERS & BETSLIP HISTORY (World-Class Redesign) -->
                 <div id="panel-wagers" class="tab-panel flex flex-col gap-6" style="display: none;">
                     
@@ -398,9 +408,9 @@
                                     <div class="flex flex-wrap items-center gap-2">
                                         <h2 class="text-lg md:text-xl font-black text-white tracking-wide">My Wagers & Betting History</h2>
                                         <span class="text-[9px] font-mono px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-400 border border-emerald-500/30 font-bold">SOLANA LEDGER</span>
-                                        <span class="text-[9px] font-mono px-2 py-0.5 rounded-full bg-cyan-500/15 text-cyan-300 border border-cyan-500/30 font-bold">🔀 MULTIHOPPER INBUILT</span>
+                                        <span class="text-[9px] font-mono px-2 py-0.5 rounded-full bg-cyan-500/15 text-cyan-300 border border-cyan-500/30 font-bold">🔀 ESCROW ROUTER</span>
                                     </div>
-                                    <p class="text-xs text-slate-400 mt-0.5">All winning ticket claims and instant cashouts are automatically routed through MultiHopper non-custodial multi-hop settlement on Solana Devnet.</p>
+                                    <p class="text-xs text-slate-400 mt-0.5">All winning ticket claims and instant cashouts settle automatically via SolPlay's non-custodial Solana escrow router.</p>
                                 </div>
                             </div>
                             <div class="flex flex-wrap items-center gap-2">
@@ -449,6 +459,9 @@
                         </div>
                     </div>
 
+                    <!-- 2B. VIP Club & Wager-Free Cashback Strip -->
+                    <div id="solplay-vip-cashback-root"></div>
+
                     <!-- 3. Filter Pills & Ticket Search -->
                     <div class="glass-card p-4 flex flex-col sm:flex-row items-center justify-between gap-3 border-white/10">
                         <!-- Status Filter Pills -->
@@ -494,27 +507,9 @@
                     </div>
                 </div>
 
-                <!-- TAB PANEL 3: LEADERBOARD -->
+                <!-- TAB PANEL 3: VERIFIED TIPSTERS & AUTOBET -->
                 <div id="panel-leaderboard" class="tab-panel flex flex-col gap-6" style="display: none;">
-                    <div class="glass-card p-6">
-                        <h3 class="text-lg font-black text-white mb-2 flex items-center gap-2">
-                            <span class="material-symbols-outlined text-amber-400">military_tech</span>
-                            Top Solana Punters & Tipsters
-                        </h3>
-                        <p class="text-xs text-slate-400 mb-6">Highest net ROI and winning accumulator streaks on SolPlay.</p>
-                        <div class="space-y-3 font-mono text-xs">
-                            <div class="p-3 rounded-xl bg-white/[0.02] border border-white/10 flex items-center justify-between">
-                                <span class="text-amber-400 font-black">#1 0x7f...3c</span>
-                                <span class="text-white">+142.8 SOL Net Profit</span>
-                                <span class="text-emerald-400 font-bold">78.4% Win Rate</span>
-                            </div>
-                            <div class="p-3 rounded-xl bg-white/[0.02] border border-white/10 flex items-center justify-between">
-                                <span class="text-slate-300 font-bold">#2 @ayodeji</span>
-                                <span class="text-white">+88.5 SOL Net Profit</span>
-                                <span class="text-emerald-400 font-bold">64.2% Win Rate</span>
-                            </div>
-                        </div>
-                    </div>
+                    <div id="solplay-tipsters-root" class="flex flex-col gap-6"></div>
                 </div>
 
                 <!-- Fallback / Coming Soon Panels preserved for switchExchangeTab() -->
@@ -562,6 +557,9 @@
                             <button onclick="clearAllSelections()" class="text-[11px] text-rose-400 hover:text-rose-300 font-bold transition-colors">Clear All</button>
                         </div>
 
+                        <!-- Bet Mentor Smart Slip Generator -->
+                        <div id="solplay-bet-mentor-root"></div>
+
                         <!-- Acca Boost Banner -->
                         <div id="acca-boost-banner" class="p-2.5 rounded-xl bg-gradient-to-r from-orange-500/20 to-amber-500/10 border border-orange-500/30 flex items-center justify-between" style="display: none;">
                             <div class="flex items-center gap-2">
@@ -605,6 +603,9 @@
                                 <button type="button" onclick="setQuickStake(0.2)" class="py-1 rounded bg-white/5 hover:bg-white/10 text-cyan-300 border border-white/5 transition-all text-center">0.20</button>
                                 <button type="button" onclick="setQuickStake('MAX')" class="py-1 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 transition-all text-center">MAX</button>
                             </div>
+
+                            <!-- SolPlay Slip Protections (1UP / Cut-1 / DrawSave) -->
+                            <div id="solplay-protection-strip"></div>
 
                             <!-- Odds Multiplier & Fees Breakdown -->
                             <div class="space-y-1.5 text-xs text-slate-400 pt-1 font-mono">
@@ -1040,6 +1041,7 @@
     <script src="/live_roster_service.js?v=4.6"></script>
     <script src="/multihopper_client.js?v=2.0"></script>
     <script src="/app.js?v=4.6"></script>
+    <script src="/solplay_edge.js?v=1.0"></script>
 
     <!-- Redesign Interactive Helpers -->
     <script>
@@ -1330,6 +1332,17 @@
                 }
 
                 card.innerHTML = html;
+                if (w.protectionTriggered) {
+                    const protBadge = document.createElement('div');
+                    protBadge.className = 'px-2.5 py-1 rounded-lg bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 text-[10px] font-mono font-bold self-start';
+                    const labels = {
+                        '1UP_EARLY_PAYOUT': '⚡ 1UP EARLY WIN TRIGGERED',
+                        'CUT_1_INSURANCE': '🛡️ CUT-1 ACCA INSURANCE SAVED',
+                        'DRAWSAVE': '🤝 DRAWSAVE STAKE REFUNDED'
+                    };
+                    protBadge.textContent = labels[w.protectionTriggered] || String(w.protectionTriggered);
+                    card.appendChild(protBadge);
+                }
                 container.appendChild(card);
             });
         }

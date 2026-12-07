@@ -6361,6 +6361,7 @@ function renderBetslip() {
         }
         if (calcContainer) calcContainer.style.display = "none";
         if (floatingPill) floatingPill.style.display = "none";
+        if (window.SolPlayEdge) window.SolPlayEdge.syncSlipProtections();
         return;
     }
 
@@ -6563,6 +6564,7 @@ function calculatePayout() {
     if (mobileDockOdds) {
         mobileDockOdds.textContent = totalMultiplier.toFixed(2) + "x";
     }
+    if (window.SolPlayEdge) window.SolPlayEdge.syncSlipProtections();
 }
 
 function copyGeneratedCode() {
@@ -7057,6 +7059,9 @@ async function executeWagerTransaction(stakeSol, legs, totalMultiplier, bonusPer
         const primarySel = betslipSelections[0];
         const shortTicketId = `#SP-${Math.random().toString(36).substring(2, 8).toUpperCase()}`;
         const isAcca = (legs > 1 && betslipMode === 'accumulator');
+        const edgeProt = window.SolPlayEdge
+            ? window.SolPlayEdge.getActiveSlipProtections()
+            : { oneUpEligible: false, cut1Eligible: false, drawSaveEnabled: false };
         
         localWagers.unshift({
             id: `TICKET-${Date.now()}`,
@@ -7088,6 +7093,10 @@ async function executeWagerTransaction(stakeSol, legs, totalMultiplier, bonusPer
             copyCreatorWallet: window.activeCopyCreatorWallet || null,
             tipsterHandle: window.activeTipsterHandle || null,
             tipsterRoyaltyPercent: (window.activeTipsterHandle || window.activeCopyCreatorWallet) ? 0.03 : 0.0,
+            oneUpEligible: edgeProt.oneUpEligible,
+            cut1Eligible: edgeProt.cut1Eligible,
+            drawSave: edgeProt.drawSaveEnabled,
+            protectionTriggered: null,
             timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
         });
 
@@ -7103,6 +7112,7 @@ async function executeWagerTransaction(stakeSol, legs, totalMultiplier, bonusPer
         }
 
         saveWagersToStorage();
+        if (window.SolPlayEdge) window.SolPlayEdge.onWagerPlaced(localWagers[0]);
         renderActiveWagers();
         showToast(`🎉 Wager Placed! Total Potential Return: ${totalPotentialReturn.toFixed(4)} SOL`, "success");
 
@@ -7113,15 +7123,41 @@ async function executeWagerTransaction(stakeSol, legs, totalMultiplier, bonusPer
     }
 }
 
+// TODO(security): Mainnet 1UP, DrawSave, and Cut-1 settlement protections must be verified server-side / via Solana Oracle PDAs.
+function checkSoccer1UpEarlyWin(match, outcomeId, marketName) {
+    if (!match || (match.sport && match.sport !== 'soccer')) return false;
+    if (marketName && marketName !== 'Winner (1X2)') return false;
+    if (outcomeId !== 0 && outcomeId !== 1) return false;
+    const isLive = (match.status === 'LIVE' || (match.time && String(match.time).includes("'")));
+    if (!isLive || !match.score) return false;
+    const h = Number(match.score.home);
+    const a = Number(match.score.away);
+    if (!Number.isFinite(h) || !Number.isFinite(a)) return false;
+    return (outcomeId === 0 && (h - a) >= 1) || (outcomeId === 1 && (a - h) >= 1);
+}
+
+function checkSoccerDrawSave(match, outcomeId, marketName) {
+    if (!match || (match.sport && match.sport !== 'soccer')) return false;
+    if (marketName && marketName !== 'Winner (1X2)') return false;
+    if (outcomeId !== 0 && outcomeId !== 1) return false;
+    if (!match.score) return false;
+    const h = Number(match.score.home);
+    const a = Number(match.score.away);
+    return Number.isFinite(h) && Number.isFinite(a) && h === a;
+}
+
 function evaluateTicketOutcome(w) {
     if (!w) return "PENDING";
     
-    // Multi-leg accumulator evaluation (Regulated Sportsbook Void / Push Standards)
+    // Multi-leg accumulator evaluation (Regulated Sportsbook Void / Push + SolPlay 1UP / Cut-1 / DrawSave)
     if (w.isAccumulator && w.legs && w.legs.length > 1) {
-        let hasLost = false;
+        let lostCount = 0;
+        let wonCount = 0;
         let anyPending = false;
         let allWon = true;
         let voidCount = 0;
+        let oneUpHit = false;
+        let drawSaveHit = false;
         let recalculatedOdds = 1.0;
 
         w.legs.forEach(leg => {
@@ -7140,8 +7176,16 @@ function evaluateTicketOutcome(w) {
             if (isCancelled) {
                 leg.status = "VOID";
                 voidCount++;
-                // In regulatory rules, void leg multiplier drops to 1.00x
                 recalculatedOdds *= 1.0;
+                return;
+            }
+
+            if (w.oneUpEligible && checkSoccer1UpEarlyWin(match, leg.outcomeId, leg.marketName)) {
+                leg.status = "WON";
+                leg.oneUpTriggered = true;
+                oneUpHit = true;
+                wonCount++;
+                recalculatedOdds *= legOdds;
                 return;
             }
 
@@ -7150,10 +7194,18 @@ function evaluateTicketOutcome(w) {
                 allWon = false;
                 leg.status = "PENDING";
             } else {
+                if (w.drawSave && checkSoccerDrawSave(match, leg.outcomeId, leg.marketName)) {
+                    leg.status = "VOID";
+                    leg.drawSaveTriggered = true;
+                    drawSaveHit = true;
+                    voidCount++;
+                    recalculatedOdds *= 1.0;
+                    return;
+                }
                 const legOutcome = evaluateMatchOutcome(match, leg.outcomeId, leg.outcomeLabel || leg.label);
                 leg.status = legOutcome;
                 if (legOutcome === "LOST") {
-                    hasLost = true;
+                    lostCount++;
                     allWon = false;
                 } else if (legOutcome === "PENDING") {
                     anyPending = true;
@@ -7163,21 +7215,39 @@ function evaluateTicketOutcome(w) {
                     voidCount++;
                     recalculatedOdds *= 1.0;
                 } else if (legOutcome === "WON") {
+                    wonCount++;
                     recalculatedOdds *= legOdds;
                 }
             }
         });
 
-        if (hasLost) return "LOST";
+        // Cut-1 Acca Insurance: 4+ legs with exactly 1 losing leg rescues stake (or 1.25x on 6+ legs)
+        if (w.cut1Eligible && w.legs.length >= 4 && !anyPending && lostCount === 1 && wonCount >= 3) {
+            w.protectionTriggered = 'CUT_1_INSURANCE';
+            if (w.legs.length >= 6) {
+                w.potentialPayout = parseFloat((w.amount * 1.25).toFixed(4));
+                return "WON";
+            }
+            w.potentialPayout = parseFloat(Number(w.amount).toFixed(4));
+            return "REFUNDED";
+        }
+
+        if (lostCount > 0) return "LOST";
         
         // If all legs were cancelled/voided, refund ticket as VOID
         if (voidCount === w.legs.length) {
             w.odds = 1.0;
             w.potentialPayout = w.amount;
+            if (drawSaveHit) {
+                w.protectionTriggered = 'DRAWSAVE';
+                return "REFUNDED";
+            }
             return "VOID";
         }
 
         if (allWon && !anyPending) {
+            if (oneUpHit) w.protectionTriggered = '1UP_EARLY_PAYOUT';
+            else if (drawSaveHit) w.protectionTriggered = 'DRAWSAVE';
             // If some legs were voided, recalculate final payout with reduced odds
             if (voidCount > 0) {
                 w.odds = parseFloat(recalculatedOdds.toFixed(2));
@@ -7193,8 +7263,20 @@ function evaluateTicketOutcome(w) {
         if (!match) return "PENDING";
         const isCancelled = (match.status === "CANCELLED" || match.status === "POSTPONED" || match.status === "ABANDONED");
         if (isCancelled) return "VOID";
+
+        if (w.oneUpEligible && checkSoccer1UpEarlyWin(match, w.outcomeId, w.marketName)) {
+            w.protectionTriggered = '1UP_EARLY_PAYOUT';
+            return "WON";
+        }
+
         const isFinished = (match.status === "FINISHED" || match.time === "Full Time" || match.time === "FT");
         if (!isFinished) return "PENDING";
+
+        if (w.drawSave && checkSoccerDrawSave(match, w.outcomeId, w.marketName)) {
+            w.protectionTriggered = 'DRAWSAVE';
+            w.potentialPayout = parseFloat(Number(w.amount).toFixed(4));
+            return "REFUNDED";
+        }
         return evaluateMatchOutcome(match, w.outcomeId, w.outcomeLabel);
     }
 }
@@ -7859,6 +7941,9 @@ async function verifyWagerStatus(idx, btnElement) {
         const outcome = evaluateTicketOutcome(w);
         
         w.status = outcome;
+        if (window.SolPlayEdge && outcome !== "PENDING") {
+            window.SolPlayEdge.onWagerSettled(w);
+        }
         saveWagersToStorage();
         renderActiveWagers();
         
@@ -7868,6 +7953,8 @@ async function verifyWagerStatus(idx, btnElement) {
             showToast(`🎫 Ticket ${ticketCode} VERIFIED! Status: WINNER (${winAmount} SOL) 🏆`, "success");
             const wName = activePublicKey ? activePublicKey.toString().slice(0, 6) + "..." : "User";
             appendChatMessage("System", `🎉 Ticket ${ticketCode} verified on-chain. Wallet ${wName} won ${winAmount} SOL!`, true);
+        } else if (outcome === "REFUNDED") {
+            showToast(`🛡️ Ticket ${ticketCode} PROTECTED (${w.protectionTriggered || 'REFUNDED'}) — stake returned!`, "success");
         } else if (outcome === "LOST") {
             showToast(`🎫 Ticket ${ticketCode} VERIFIED! Status: LOST ❌`, "info");
         } else {
@@ -7887,9 +7974,10 @@ function verifyAllWagersStatus() {
             const outcome = evaluateTicketOutcome(w);
             if (outcome !== "PENDING" && outcome !== w.status) {
                 w.status = outcome;
+                if (window.SolPlayEdge) window.SolPlayEdge.onWagerSettled(w);
                 changed = true;
                 const ticketCode = w.ticketId || `#SP-${String(w.id).slice(-6)}`;
-                showToast(`Ticket ${ticketCode} settled as ${outcome}!`, outcome === "WON" ? "success" : "info");
+                showToast(`Ticket ${ticketCode} settled as ${outcome}!`, (outcome === "WON" || outcome === "REFUNDED") ? "success" : "info");
             }
         }
     });
@@ -10182,7 +10270,7 @@ function loadWagersFromStorage() {
 
 function switchExchangeTab(tabId) {
     try {
-        const tabs = ["sports", "slip", "wagers", "memes", "staking", "leaderboard"];
+        const tabs = ["sports", "instant", "slip", "wagers", "memes", "staking", "leaderboard"];
         tabs.forEach(t => {
             const btn = document.getElementById(`btn-tab-${t}`);
             const panel = document.getElementById(`panel-${t}`);
@@ -10222,6 +10310,9 @@ function switchExchangeTab(tabId) {
             }
         } else if (tabId === "wagers") {
             if (typeof renderActiveWagers === 'function') renderActiveWagers();
+            if (window.SolPlayEdge) window.SolPlayEdge.onTabShown("wagers");
+        } else if (tabId === "instant" || tabId === "leaderboard") {
+            if (window.SolPlayEdge) window.SolPlayEdge.onTabShown(tabId);
         }
     } catch (e) {
         console.error("Error inside switchExchangeTab:", e);
