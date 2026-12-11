@@ -4804,6 +4804,33 @@ function switchQrWallet(wallet) {
     }
 }
 
+function getSandboxPlayBalance(addr) {
+    if (!addr) return 10.0;
+    const key = `solplay_sandbox_balance_${addr}`;
+    const raw = localStorage.getItem(key);
+    const parsed = raw !== null ? parseFloat(raw) : NaN;
+    if (!Number.isFinite(parsed)) {
+        localStorage.setItem(key, "10.0000");
+        return 10.0;
+    }
+    return Math.min(100, Math.max(0, parsed));
+}
+
+function setSandboxPlayBalance(addr, val) {
+    if (!addr) return 0;
+    const clamped = Math.min(100, Math.max(0, Number(val) || 0));
+    const formatted = clamped.toFixed(4);
+    localStorage.setItem(`solplay_sandbox_balance_${addr}`, formatted);
+    window.walletBalance = clamped;
+    const balEl = document.getElementById("wallet-balance");
+    if (balEl) balEl.textContent = formatted;
+    const wmBal = document.getElementById("wm-wallet-balance");
+    if (wmBal) wmBal.textContent = `${formatted} SOL`;
+    const balContainer = document.getElementById("sol-balance-container");
+    if (balContainer) balContainer.style.display = "flex";
+    return clamped;
+}
+
 async function updateWalletBalance() {
     if (!activePublicKey) {
         window.walletBalance = 0;
@@ -4868,6 +4895,10 @@ async function updateWalletBalance() {
         }
     }
 
+    if (activeWalletType === 'sandbox' && (solVal === null || solVal === 0)) {
+        solVal = getSandboxPlayBalance(rawAddr);
+    }
+
     if (solVal !== null && !isNaN(solVal)) {
         window.walletBalance = solVal;
         const formatted = solVal.toFixed(4);
@@ -4894,19 +4925,28 @@ async function updateWalletBalance() {
 
 async function requestAirdrop() {
     if (activeWalletType !== 'sandbox') {
-        showToast("Airdrops are only supported for Developer Sandbox Wallet.", "error");
+        showToast("Need Devnet SOL for Phantom/Solflare? Claim free Devnet SOL at faucet.solana.com.", "info");
         return;
     }
-    if (!walletKeypair || !connection) return;
-    showToast("Requesting airdrop of 1 SOL...", "info");
+    const addr = (activePublicKey && typeof activePublicKey.toBase58 === "function")
+        ? activePublicKey.toBase58()
+        : (activePublicKey ? activePublicKey.toString() : "");
+    if (!addr) return;
+    showToast("Requesting free Devnet Sandbox SOL...", "info");
     try {
-        const sig = await connection.requestAirdrop(activePublicKey, solanaWeb3.LAMPORTS_PER_SOL);
-        await connection.confirmTransaction(sig);
-        showToast("Airdrop confirmed!", "success");
-        await updateWalletBalance();
+        if (walletKeypair && connection) {
+            const sig = await connection.requestAirdrop(activePublicKey, solanaWeb3.LAMPORTS_PER_SOL);
+            await connection.confirmTransaction(sig);
+            showToast("Airdrop confirmed on Devnet!", "success");
+            await updateWalletBalance();
+            return;
+        }
     } catch (e) {
-        showToast("Airdrop failed. Ensure local validator is running.", "error");
+        console.warn("Public Devnet faucet rate-limited/unavailable, crediting local sandbox balance:", e);
     }
+    const current = getSandboxPlayBalance(addr);
+    setSandboxPlayBalance(addr, current + 10.0);
+    showToast("⚡ Credited +10.00 Free Devnet Sandbox SOL! Ready to place bets.", "success");
 }
 
 // 2. Video Player Server Switching and Regional Routing
@@ -7119,6 +7159,9 @@ async function executeWagerTransaction(stakeSol, legs, totalMultiplier, bonusPer
             walletBalance = Math.max(0, walletBalance - stakeSol);
             const balEl = document.getElementById("wallet-balance");
             if (balEl) balEl.textContent = walletBalance.toFixed(4);
+            if (activeWalletType === 'sandbox' && activePublicKey) {
+                setSandboxPlayBalance(activePublicKey.toString(), walletBalance);
+            }
         }
 
         saveWagersToStorage();
