@@ -1078,7 +1078,7 @@
     // -------------------------------------------------------------------------
     function getOpenFootballMatches() {
         const matches = Array.isArray(global.MATCHES_DATA) ? global.MATCHES_DATA : [];
-        return matches.filter(m =>
+        const baseOpen = matches.filter(m =>
             m &&
             m.status !== 'FINISHED' &&
             m.time !== 'Full Time' &&
@@ -1086,9 +1086,10 @@
             !m.isLocked &&
             m.odds &&
             typeof m.odds.home === 'number' &&
-            typeof m.odds.away === 'number' &&
-            (!m.sport || m.sport === 'soccer')
+            typeof m.odds.away === 'number'
         );
+        const soccerOpen = baseOpen.filter(m => !m.sport || m.sport === 'soccer');
+        return soccerOpen.length > 0 ? soccerOpen : baseOpen;
     }
 
     function buildSlipForTipster(tipster) {

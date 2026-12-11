@@ -2014,6 +2014,12 @@ let MATCHES_DATA = [
     }
 ];
 
+Object.defineProperty(window, 'MATCHES_DATA', {
+    get: () => MATCHES_DATA,
+    set: (val) => { MATCHES_DATA = val; },
+    configurable: true
+});
+
 const TOURNAMENTS_DATA = [
     {
         id: 3001,
@@ -3483,7 +3489,7 @@ function convertAmericanToDecimalOdds(val) {
 // Ingest real DraftKings odds directly from ESPN API
 function parseEspnDraftKingsOdds(comp) {
     if (!comp || !Array.isArray(comp.odds) || comp.odds.length === 0) return null;
-    const oddsObj = comp.odds.find(o => o.moneyline || o.provider?.name === 'DraftKings') || comp.odds[0];
+    const oddsObj = comp.odds.find(o => o && (o.moneyline || o.provider?.name === 'DraftKings')) || comp.odds.find(Boolean);
     if (!oddsObj) return null;
 
     const ml = oddsObj.moneyline;
@@ -3683,6 +3689,10 @@ async function fetchUpcomingMatchesFromAPI() {
 
     renderLiveMatches();
     renderMatchOfTheDaySpotlight();
+    const lbPane = document.getElementById('tab-leaderboard');
+    if (lbPane && !lbPane.classList.contains('hidden') && window.SolPlayEdge && typeof window.SolPlayEdge.onTabShown === 'function') {
+        window.SolPlayEdge.onTabShown('leaderboard');
+    }
 }
 
 let lastLiveScoreSyncTimestamp = 0;
@@ -9435,6 +9445,16 @@ function renderFeaturedCarousel() {
             { label: match.awayTeam, value: match.odds?.away || 3.10, outcomeId: 1, desc: `${match.awayTeam} Win` }
         ];
 
+        const homeOddObj = Array.isArray(odds1x2) ? (odds1x2.find(o => o && o.outcomeId === 0) || odds1x2[0]) : null;
+        const drawOddObj = Array.isArray(odds1x2) ? odds1x2.find(o => o && o.outcomeId === 2) : null;
+        const awayOddObj = Array.isArray(odds1x2) ? (odds1x2.find(o => o && o.outcomeId === 1) || odds1x2[odds1x2.length - 1]) : null;
+
+        const homeOddVal = Number.isFinite(Number(homeOddObj?.value)) ? Number(homeOddObj.value) : Number(match.odds?.home || 2.10);
+        const drawOddVal = (drawOddObj && Number.isFinite(Number(drawOddObj.value)) && Number(drawOddObj.value) > 1.0)
+            ? Number(drawOddObj.value)
+            : (Number.isFinite(Number(match.odds?.draw)) && Number(match.odds.draw) > 1.0 ? Number(match.odds.draw) : null);
+        const awayOddVal = Number.isFinite(Number(awayOddObj?.value)) ? Number(awayOddObj.value) : Number(match.odds?.away || 3.10);
+
         const escapedHome = match.homeTeam.replace(/'/g, "\\'");
         const escapedAway = match.awayTeam.replace(/'/g, "\\'");
         const escapedGameTitle = `${escapedHome} vs ${escapedAway}`;
@@ -9453,6 +9473,14 @@ function renderFeaturedCarousel() {
 
         const homeLogo = match.homeLogo || getTeamLogo(match.homeTeam);
         const awayLogo = match.awayLogo || getTeamLogo(match.awayTeam);
+
+        const drawBtnHtml = (drawOddVal !== null && drawOddVal > 1.0) ? `
+                <button class="featured-odd-btn ${isOutcomeSelected(match.id, 2) ? 'selected' : ''} ${isConcluded ? (winning1x2Id === 2 ? 'winning-outcome' : 'concluded') : ''}" 
+                    ${isConcluded ? 'disabled title="Match Concluded"' : ''}
+                    onclick="event.stopPropagation(); selectOdds(${match.id}, 2, ${drawOddVal}, 'Draw', '${escapedGameTitle}', 'Winner (1X2)')">
+                    <span style="font-size: 0.62rem; color: var(--text-secondary);">X</span>
+                    <span>${drawOddVal.toFixed(2)}</span>
+                </button>` : '';
 
         card.innerHTML = `
             <div class="featured-card-top" onclick="selectActiveMatch(${match.id})">
@@ -9478,21 +9506,16 @@ function renderFeaturedCarousel() {
             <div class="featured-quick-odds">
                 <button class="featured-odd-btn ${isOutcomeSelected(match.id, 0) ? 'selected' : ''} ${isConcluded ? (winning1x2Id === 0 ? 'winning-outcome' : 'concluded') : ''}" 
                     ${isConcluded ? 'disabled title="Match Concluded"' : ''}
-                    onclick="event.stopPropagation(); selectOdds(${match.id}, 0, ${odds1x2[0].value}, '${escapedHome} Win', '${escapedGameTitle}', 'Winner (1X2)')">
+                    onclick="event.stopPropagation(); selectOdds(${match.id}, 0, ${homeOddVal}, '${escapedHome} Win', '${escapedGameTitle}', 'Winner (1X2)')">
                     <span style="font-size: 0.62rem; color: var(--text-secondary);">1</span>
-                    <span>${odds1x2[0].value.toFixed(2)}</span>
+                    <span>${homeOddVal.toFixed(2)}</span>
                 </button>
-                <button class="featured-odd-btn ${isOutcomeSelected(match.id, 2) ? 'selected' : ''} ${isConcluded ? (winning1x2Id === 2 ? 'winning-outcome' : 'concluded') : ''}" 
-                    ${isConcluded ? 'disabled title="Match Concluded"' : ''}
-                    onclick="event.stopPropagation(); selectOdds(${match.id}, 2, ${odds1x2[1].value}, 'Draw', '${escapedGameTitle}', 'Winner (1X2)')">
-                    <span style="font-size: 0.62rem; color: var(--text-secondary);">X</span>
-                    <span>${odds1x2[1].value.toFixed(2)}</span>
-                </button>
+                ${drawBtnHtml}
                 <button class="featured-odd-btn ${isOutcomeSelected(match.id, 1) ? 'selected' : ''} ${isConcluded ? (winning1x2Id === 1 ? 'winning-outcome' : 'concluded') : ''}" 
                     ${isConcluded ? 'disabled title="Match Concluded"' : ''}
-                    onclick="event.stopPropagation(); selectOdds(${match.id}, 1, ${odds1x2[2].value}, '${escapedAway} Win', '${escapedGameTitle}', 'Winner (1X2)')">
+                    onclick="event.stopPropagation(); selectOdds(${match.id}, 1, ${awayOddVal}, '${escapedAway} Win', '${escapedGameTitle}', 'Winner (1X2)')">
                     <span style="font-size: 0.62rem; color: var(--text-secondary);">2</span>
-                    <span>${odds1x2[2].value.toFixed(2)}</span>
+                    <span>${awayOddVal.toFixed(2)}</span>
                 </button>
             </div>
         `;

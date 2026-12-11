@@ -15,7 +15,7 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700;800;900&family=JetBrains+Mono:wght@400;600;700&family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&display=swap" rel="stylesheet"/>
     <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
-    <script src="https://unpkg.com/@solana/web3.js@latest/lib/index.iife.min.js"></script>
+    <script src="https://unpkg.com/@solana/web3.js@1.98.0/lib/index.iife.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/hls.js@latest"></script>
 
     <link rel="stylesheet" href="/style.css?v=4.6"/>
@@ -1040,8 +1040,8 @@
     <script src="/verified_squads_database.js?v=4.6"></script>
     <script src="/live_roster_service.js?v=4.6"></script>
     <script src="/multihopper_client.js?v=2.0"></script>
-    <script src="/app.js?v=4.6"></script>
-    <script src="/solplay_edge.js?v=1.0"></script>
+    <script src="/app.js?v=4.7"></script>
+    <script src="/solplay_edge.js?v=1.1"></script>
 
     <!-- Redesign Interactive Helpers -->
     <script>
@@ -1319,6 +1319,10 @@
                                 <span>⚡ Instant Cash Out</span>
                                 <span class="font-mono">(${cashVal.toFixed(4)} SOL)</span>
                             </button>
+                            <button onclick="shareSolPlaySlip(${idx})" class="px-3 py-2.5 rounded-xl bg-cyan-500/15 hover:bg-cyan-500/25 text-cyan-300 border border-cyan-500/30 text-xs font-bold transition-all flex items-center gap-1 cursor-pointer" title="Copy 1-Click Clone Link">
+                                <span>📤</span>
+                                <span class="hidden sm:inline">Share Slip</span>
+                            </button>
                             <button onclick="verifyWagerStatus(${idx}, this)" class="px-3.5 py-2.5 rounded-xl bg-purple-500/15 hover:bg-purple-500/25 text-purple-300 border border-purple-500/30 text-xs font-bold transition-all flex items-center gap-1 cursor-pointer" title="Verify final match score">
                                 <span class="material-symbols-outlined text-[15px]">verified</span>
                                 <span class="hidden sm:inline">Verify</span>
@@ -1352,6 +1356,125 @@
             renderRedesignWagers(currentWagersFilter, currentWagersSearch);
             syncDrawerMyBets();
         };
+
+        // 1-Click Shareable Slip Links (?clone=...) with Creator Attribution
+        function encodeBase64UrlUtf8(str) {
+            const b64 = btoa(unescape(encodeURIComponent(str)));
+            return b64.replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+        }
+
+        function decodeBase64UrlUtf8(b64url) {
+            let b64 = String(b64url || '').replace(/-/g, '+').replace(/_/g, '/');
+            while (b64.length % 4 !== 0) b64 += '=';
+            return decodeURIComponent(escape(atob(b64)));
+        }
+
+        window.shareSolPlaySlip = function(idx) {
+            if (typeof localWagers === 'undefined' || !localWagers[idx]) return;
+            const w = localWagers[idx];
+            const creator = (typeof activePublicKey !== 'undefined' && activePublicKey)
+                ? activePublicKey.toString()
+                : (localStorage.getItem('solplay_connected_address') || '');
+
+            const rawLegs = Array.isArray(w.legs) && w.legs.length > 0
+                ? w.legs
+                : [{
+                    gameId: w.gameId,
+                    outcomeId: (w.outcomeId !== undefined && w.outcomeId !== null) ? w.outcomeId : 0,
+                    oddsValue: Number(w.odds) || 1.5,
+                    outcomeLabel: w.outcomeLabel || 'Pick',
+                    fixtureName: w.outcomeLabel || 'Match',
+                    marketName: 'Winner (1X2)'
+                }];
+
+            const legs = rawLegs.slice(0, 20).map(l => ({
+                g: Number(l.gameId ?? w.gameId ?? 0),
+                o: Number((l.outcomeId !== undefined && l.outcomeId !== null) ? l.outcomeId : (w.outcomeId ?? 0)),
+                v: Number(l.oddsValue || l.odds || w.odds || 1.5),
+                n: String(l.outcomeLabel || l.label || w.outcomeLabel || 'Pick').slice(0, 80),
+                f: String(l.fixtureName || l.fixture || w.outcomeLabel || 'Match').slice(0, 100),
+                m: String(l.marketName || 'Winner (1X2)').slice(0, 60)
+            }));
+
+            const payload = {
+                c: creator,
+                s: Number(w.amount) || 0.1,
+                l: legs
+            };
+
+            const encoded = encodeBase64UrlUtf8(JSON.stringify(payload));
+            const shareUrl = `${window.location.origin}/?clone=${encoded}`;
+            window._lastSharedSlipUrl = shareUrl;
+
+            if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+                navigator.clipboard.writeText(shareUrl).catch(() => {});
+            }
+            if (typeof showToast === 'function') {
+                showToast('🔗 1-Click Clone Link copied! Share in Telegram — earn 2% on winning copies.', 'success');
+            }
+            return shareUrl;
+        };
+
+        function loadSharedSlipFromUrl() {
+            try {
+                const params = new URLSearchParams(window.location.search);
+                const rawClone = params.get('clone');
+                if (!rawClone) return;
+
+                const parsed = JSON.parse(decodeBase64UrlUtf8(rawClone));
+                if (!parsed || !Array.isArray(parsed.l) || parsed.l.length === 0 || parsed.l.length > 20) return;
+
+                const validLegs = [];
+                for (const leg of parsed.l) {
+                    const g = Number(leg?.g);
+                    const o = Number(leg?.o);
+                    const v = Number(leg?.v);
+                    if (!Number.isInteger(g) || !Number.isInteger(o) || !Number.isFinite(v) || v <= 1 || v > 1000) continue;
+                    if (typeof leg.n !== 'string' || typeof leg.f !== 'string') continue;
+                    validLegs.push({
+                        g,
+                        o,
+                        v,
+                        n: leg.n.slice(0, 80),
+                        f: leg.f.slice(0, 100),
+                        m: typeof leg.m === 'string' ? leg.m.slice(0, 60) : 'Winner (1X2)'
+                    });
+                }
+                if (validLegs.length === 0) return;
+
+                const walletRe = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
+                const validCreator = (typeof parsed.c === 'string' && walletRe.test(parsed.c)) ? parsed.c : null;
+
+                if (typeof clearAllSelections === 'function') clearAllSelections();
+                if (typeof setBetslipMode === 'function') setBetslipMode(validLegs.length > 1 ? 'acca' : 'singles');
+
+                window.activeCopyCreatorWallet = validCreator;
+                window.activeTipsterHandle = validCreator ? `${validCreator.slice(0, 4)}...${validCreator.slice(-4)}` : null;
+
+                validLegs.forEach(leg => {
+                    if (typeof selectOdds === 'function') {
+                        selectOdds(leg.g, leg.o, leg.v, leg.n, leg.f, leg.m);
+                    }
+                });
+
+                const stakeNum = Number(parsed.s);
+                const clampedStake = Number.isFinite(stakeNum) ? Math.min(5, Math.max(0.0005, stakeNum)) : 0.1;
+                const stakeInput = document.getElementById('stake-amount');
+                if (stakeInput) stakeInput.value = String(clampedStake);
+                if (typeof calculatePayout === 'function') calculatePayout();
+
+                params.delete('clone');
+                const remaining = params.toString();
+                const cleanUrl = `${window.location.pathname}${remaining ? '?' + remaining : ''}${window.location.hash || ''}`;
+                window.history.replaceState({}, document.title, cleanUrl);
+
+                if (typeof showToast === 'function') {
+                    showToast('📋 Cloned slip loaded! 2% tipster royalty linked.', 'success');
+                }
+            } catch (err) {
+                console.warn('Could not load shared clone slip:', err);
+            }
+        }
 
         // Drawer toggle between Betslip and Quick My Bets
         function switchDrawerMode(mode) {
@@ -1422,7 +1545,12 @@
                 if (w.status === 'WON' && !w.claimed) {
                     card.innerHTML += `<button onclick="claimWagerOnchain(${idx})" class="w-full py-1.5 rounded-lg bg-gradient-to-r from-emerald-400 to-cyan-400 text-black font-black text-[11px] cursor-pointer">💰 Claim Payout</button>`;
                 } else if (w.status === 'PENDING' || w.status === 'Pending') {
-                    card.innerHTML += `<button onclick="executeCashOut(${idx}, 100)" class="w-full py-1.5 rounded-lg bg-amber-400/20 hover:bg-amber-400/30 text-amber-300 border border-amber-400/30 font-bold text-[11px] cursor-pointer">⚡ Instant Cash Out</button>`;
+                    card.innerHTML += `
+                        <div class="flex gap-1.5">
+                            <button onclick="executeCashOut(${idx}, 100)" class="flex-1 py-1.5 rounded-lg bg-amber-400/20 hover:bg-amber-400/30 text-amber-300 border border-amber-400/30 font-bold text-[11px] cursor-pointer">⚡ Instant Cash Out</button>
+                            <button onclick="shareSolPlaySlip(${idx})" class="px-2.5 py-1.5 rounded-lg bg-cyan-500/15 hover:bg-cyan-500/25 text-cyan-300 border border-cyan-500/30 font-bold text-[11px] cursor-pointer" title="Copy 1-Click Clone Link">📤 Share</button>
+                        </div>
+                    `;
                 } else if (w.mhSupportId) {
                     card.innerHTML += `<div class="text-[10px] text-emerald-400 text-center">Support ID: <b class="text-white">${w.mhSupportId}</b></div>`;
                 }
@@ -1494,7 +1622,8 @@
             enableHorizontalScrolling();
             setTimeout(() => {
                 renderRedesignWagers(currentWagersFilter, currentWagersSearch);
-            }, 600);
+                loadSharedSlipFromUrl();
+            }, 450);
         });
     </script>
 </body>
